@@ -40,8 +40,17 @@ function saveDataAtomic(dataFile, packages) {
   const dir = path.dirname(dataFile)
   fs.mkdirSync(dir, { recursive: true })
   const tmpFile = path.join(dir, `${path.basename(dataFile)}.tmp.${process.pid}.${Date.now()}`)
-  fs.writeFileSync(tmpFile, JSON.stringify(packages, null, 2), 'utf8')
-  fs.renameSync(tmpFile, dataFile)
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(packages, null, 2), 'utf8')
+    fs.renameSync(tmpFile, dataFile)
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpFile)
+    } catch {
+      // Ignore cleanup failure if temp file was never created
+    }
+    throw err
+  }
 }
 
 function injectApiMeta(html) {
@@ -82,8 +91,10 @@ function createApp(options = {}) {
     return next(err)
   })
 
-  function persist() {
-    saveDataAtomic(dataFile, packages)
+  function commitPackages(nextPackages) {
+    saveDataAtomic(dataFile, nextPackages)
+    packages = nextPackages
+    broadcast()
   }
 
   function broadcast() {
@@ -145,6 +156,7 @@ function createApp(options = {}) {
     res.write(`data: ${JSON.stringify(packages)}\n\n`)
     clients.add(res)
     req.on('close', () => clients.delete(res))
+    res.on('close', () => clients.delete(res))
     res.on('error', () => clients.delete(res))
   })
 
@@ -165,39 +177,35 @@ function createApp(options = {}) {
       delivered: result.value.delivered,
       createdAt: Date.now(),
     }
-    packages.push(pkg)
-    persist()
-    broadcast()
+    commitPackages([...packages, pkg])
     res.status(201).json(pkg)
   })
 
   app.patch('/api/packages/:id', (req, res) => {
-    const pkg = packages.find((p) => p.id === req.params.id)
-    if (!pkg) return res.status(404).json({ error: 'Paquete no encontrado.' })
+    const idx = packages.findIndex((p) => p.id === req.params.id)
+    if (idx === -1) return res.status(404).json({ error: 'Paquete no encontrado.' })
 
     const result = validatePackagePatch(req.body)
     if (!result.ok) {
       return res.status(400).json({ error: result.error })
     }
-    Object.assign(pkg, result.value)
-    persist()
-    broadcast()
-    res.json(pkg)
+    const updated = { ...packages[idx], ...result.value }
+    const nextPackages = packages.map((p, i) => (i === idx ? updated : p))
+    commitPackages(nextPackages)
+    res.json(updated)
   })
 
   app.delete('/api/packages/:id', (req, res) => {
     const idx = packages.findIndex((p) => p.id === req.params.id)
     if (idx === -1) return res.status(404).json({ error: 'Paquete no encontrado.' })
-    const [removed] = packages.splice(idx, 1)
-    persist()
-    broadcast()
+    const removed = packages[idx]
+    const nextPackages = packages.filter((_, i) => i !== idx)
+    commitPackages(nextPackages)
     res.json({ success: true, removed })
   })
 
   app.delete('/api/trip', (req, res) => {
-    packages = []
-    persist()
-    broadcast()
+    commitPackages([])
     res.json({ success: true })
   })
 

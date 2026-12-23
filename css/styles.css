@@ -414,7 +414,7 @@ input[type='search']:focus,
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  background: linear-gradient(135deg, #1d4ed8, #1e40af);
 }
 
 .btn-secondary {
@@ -446,7 +446,7 @@ input[type='search']:focus,
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #ef4444;
+  background: #b91c1c;
 }
 
 .btn-svg {
@@ -1054,6 +1054,10 @@ input[type='search']:focus,
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.25rem;
+}
+
+.modal-actions-center {
+  justify-content: center;
 }
 
 .scan-phase {

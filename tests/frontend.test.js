@@ -79,16 +79,18 @@ test('createBrowserStore sanitizes corrupted storage and handles CRUD lifecycle'
   }
 })
 
-test('createBrowserStore surfaces storage write failures without crashing', async () => {
+test('createBrowserStore surfaces storage write failures without mutating state', async () => {
   const prevStorage = globalThis.localStorage
   globalThis.localStorage = makeMemoryStorage({}, true)
 
   try {
     const browserStore = store.createBrowserStore()
-    await browserStore.init(() => {}, () => {})
+    let latest = []
+    await browserStore.init((list) => { latest = list }, () => {})
     const res = await browserStore.add({ name: 'Carlos', zone: 'MALETERO' })
     assert.equal(res.ok, false)
     assert.match(res.error, /guardar/i)
+    assert.equal(latest.length, 0)
   } finally {
     globalThis.localStorage = prevStorage
   }

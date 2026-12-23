@@ -1,4 +1,4 @@
-import { normalizePackageList } from './model.js'
+import { normalizePackage, normalizePackageList } from './model.js'
 
 const STORAGE_KEY = 'sparktrips-v1'
 
@@ -28,9 +28,9 @@ export function createBrowserStore() {
     }
   }
 
-  function saveLocal() {
+  function saveLocal(nextPackages) {
     try {
-      globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(packages))
+      globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPackages))
       return { ok: true }
     } catch {
       return {
@@ -54,39 +54,43 @@ export function createBrowserStore() {
     },
     async add({ name, zone, delivered = false }) {
       const pkg = { id: createId(), name, zone, delivered, createdAt: Date.now() }
-      packages = [...packages, pkg]
-      const saved = saveLocal()
+      const nextPackages = [...packages, pkg]
+      const saved = saveLocal(nextPackages)
+      if (!saved.ok) return { ok: false, error: saved.error }
+      packages = nextPackages
       emit()
-      if (!saved.ok) return { ok: false, error: saved.error, data: pkg }
       return { ok: true, data: pkg }
     },
     async update(id, patch) {
       let updated = null
-      packages = packages.map((pkg) => {
+      const nextPackages = packages.map((pkg) => {
         if (pkg.id !== id) return pkg
         updated = { ...pkg, ...patch }
         return updated
       })
       if (!updated) return { ok: false, error: 'Paquete no encontrado.' }
-      const saved = saveLocal()
+      const saved = saveLocal(nextPackages)
+      if (!saved.ok) return { ok: false, error: saved.error }
+      packages = nextPackages
       emit()
-      if (!saved.ok) return { ok: false, error: saved.error, data: updated }
       return { ok: true, data: updated }
     },
     async remove(id) {
       const removed = packages.find((pkg) => pkg.id === id)
       if (!removed) return { ok: false, error: 'Paquete no encontrado.' }
-      packages = packages.filter((pkg) => pkg.id !== id)
-      const saved = saveLocal()
+      const nextPackages = packages.filter((pkg) => pkg.id !== id)
+      const saved = saveLocal(nextPackages)
+      if (!saved.ok) return { ok: false, error: saved.error }
+      packages = nextPackages
       emit()
-      if (!saved.ok) return { ok: false, error: saved.error, data: removed }
       return { ok: true, data: removed }
     },
     async clearTrip() {
-      packages = []
-      const saved = saveLocal()
-      emit()
+      const nextPackages = []
+      const saved = saveLocal(nextPackages)
       if (!saved.ok) return { ok: false, error: saved.error }
+      packages = nextPackages
+      emit()
       return { ok: true }
     },
     async reload() {
@@ -202,10 +206,12 @@ export function createApiStore() {
     },
     async add({ name, zone, delivered = false }) {
       try {
-        const created = await request('/api/packages', {
+        const raw = await request('/api/packages', {
           method: 'POST',
           body: JSON.stringify({ name, zone, delivered }),
         })
+        const created = normalizePackage(raw)
+        if (!created) throw new Error('Respuesta inválida del servidor.')
         if (!packages.some((pkg) => pkg.id === created.id)) {
           packages = [...packages, created]
           if (currentOnChange) currentOnChange([...packages])
@@ -217,10 +223,12 @@ export function createApiStore() {
     },
     async update(id, patch) {
       try {
-        const updated = await request(`/api/packages/${encodeURIComponent(id)}`, {
+        const raw = await request(`/api/packages/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           body: JSON.stringify(patch),
         })
+        const updated = normalizePackage(raw)
+        if (!updated) throw new Error('Respuesta inválida del servidor.')
         packages = packages.map((pkg) => (pkg.id === id ? updated : pkg))
         if (currentOnChange) currentOnChange([...packages])
         return { ok: true, data: updated }

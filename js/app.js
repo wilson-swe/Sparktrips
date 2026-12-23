@@ -23,6 +23,7 @@ const state = {
   toastTimer: null,
   activeModal: null,
   lastFocused: null,
+  scanGeneration: 0,
 }
 
 const el = {
@@ -68,6 +69,7 @@ const el = {
   scanErrorText: document.getElementById('scan-error-text'),
   ocrLines: document.getElementById('ocr-lines'),
   scanRetryRes: document.getElementById('scan-retry-res'),
+  scanCancelProc: document.getElementById('scan-cancel-proc'),
   scanCancelRes: document.getElementById('scan-cancel-res'),
   scanRetryErr: document.getElementById('scan-retry-err'),
   scanCancelErr: document.getElementById('scan-cancel-err'),
@@ -534,14 +536,35 @@ async function handleDelete(pkg) {
     onAction: async () => {
       if (!state.lastUndo) return
       const restore = state.lastUndo
-      state.lastUndo = null
       const res = await store.add({
         name: restore.name,
         zone: restore.zone,
         delivered: restore.delivered,
       })
-      if (!res.ok) showToast(res.error || 'No se pudo restaurar el paquete.')
-      else {
+      if (!res.ok) {
+        showToast(res.error || 'No se pudo restaurar el paquete.', {
+          duration: 5500,
+          actionLabel: 'Reintentar',
+          onAction: () => {
+            if (!state.lastUndo) return
+            store.add({
+              name: state.lastUndo.name,
+              zone: state.lastUndo.zone,
+              delivered: state.lastUndo.delivered,
+            }).then((retry) => {
+              if (retry.ok) {
+                const name = state.lastUndo.name
+                state.lastUndo = null
+                announce(`Paquete de ${name} restaurado.`)
+                showToast(`Restaurado: ${name}`)
+              } else {
+                showToast(retry.error || 'No se pudo restaurar el paquete.')
+              }
+            })
+          },
+        })
+      } else {
+        state.lastUndo = null
         announce(`Paquete de ${restore.name} restaurado.`)
         showToast(`Restaurado: ${restore.name}`)
       }
@@ -569,6 +592,7 @@ function openModal(modal, triggerEl, focusTarget) {
 }
 
 function closeAllModals(restoreFocus = true) {
+  state.scanGeneration += 1
   el.scanModal.hidden = true
   el.editModal.hidden = true
   el.confirmModal.hidden = true
@@ -635,6 +659,8 @@ async function handleConfirmNewTrip() {
     showToast(result.error || 'No se pudo borrar el viaje.')
     return
   }
+  state.lastUndo = null
+  hideToast()
   state.query = ''
   state.filter = 'all'
   el.searchInput.value = ''
@@ -663,12 +689,16 @@ async function handleCapture(event) {
 
   showScanPhase('proc')
   el.scanStatusText.textContent = 'Preparando lectura de la etiqueta…'
-  openModal(el.scanModal, el.scanBtn, el.scanModal)
+  openModal(el.scanModal, el.scanBtn, el.scanCancelProc)
+  const generation = state.scanGeneration
 
   try {
     const lines = await scanLabelImage(file, (statusText) => {
+      if (generation !== state.scanGeneration || state.activeModal !== el.scanModal) return
       el.scanStatusText.textContent = statusText
     })
+    if (generation !== state.scanGeneration || state.activeModal !== el.scanModal) return
+
     if (lines.length === 0) {
       el.scanErrorText.textContent = 'Acércate al sticker con buena luz o escribe el nombre manualmente.'
       showScanPhase('err')
@@ -694,6 +724,7 @@ async function handleCapture(event) {
     const firstOption = el.ocrLines.querySelector('button')
     if (firstOption) firstOption.focus()
   } catch (err) {
+    if (generation !== state.scanGeneration || state.activeModal !== el.scanModal) return
     el.scanErrorText.textContent = err?.message || 'No se pudo procesar la imagen.'
     showScanPhase('err')
     el.scanRetryErr.focus()
@@ -729,6 +760,7 @@ el.scanBtn.addEventListener('click', () => el.camInput.click())
 el.camInput.addEventListener('change', handleCapture)
 el.scanRetryRes.addEventListener('click', () => el.camInput.click())
 el.scanRetryErr.addEventListener('click', () => el.camInput.click())
+el.scanCancelProc.addEventListener('click', () => closeAllModals(true))
 el.scanCancelRes.addEventListener('click', () => closeAllModals(true))
 el.scanCancelErr.addEventListener('click', () => closeAllModals(true))
 

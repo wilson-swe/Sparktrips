@@ -16,7 +16,10 @@ function ensureTesseractLoaded() {
     script.crossOrigin = 'anonymous'
     script.onload = () => {
       if (globalThis.Tesseract) resolve(globalThis.Tesseract)
-      else reject(new Error('No se pudo inicializar el motor OCR.'))
+      else {
+        tesseractLoader = null
+        reject(new Error('No se pudo inicializar el motor OCR.'))
+      }
     }
     script.onerror = () => {
       tesseractLoader = null

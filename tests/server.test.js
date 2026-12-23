@@ -188,3 +188,35 @@ test('corrupted or malformed data.json entries are safely ignored on load', asyn
   assert.equal(list.length, 1)
   assert.equal(list[0].id, 'ok-1')
 })
+
+test('failed atomic write keeps in-memory state consistent and leaves no temp files', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sparktrips-persist-fail-'))
+  // Point dataFile at an existing directory so renameSync fails atomically
+  const dataFile = path.join(tmpDir, 'data-dir')
+  fs.mkdirSync(dataFile)
+
+  const instance = createApp({ dataFile, heartbeatMs: 60_000 })
+  const server = http.createServer(instance.app)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const baseUrl = `http://127.0.0.1:${port}`
+
+  t.after(async () => {
+    instance.close()
+    await new Promise((resolve) => server.close(resolve))
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  const res = await fetch(`${baseUrl}/api/packages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Debe Fallar', zone: 'MALETERO' }),
+  })
+  assert.equal(res.status, 500)
+
+  const list = await (await fetch(`${baseUrl}/api/packages`)).json()
+  assert.deepEqual(list, [])
+
+  const leftover = fs.readdirSync(tmpDir).filter((name) => name.includes('.tmp.'))
+  assert.deepEqual(leftover, [])
+})
