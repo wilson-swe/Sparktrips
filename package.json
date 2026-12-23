@@ -1,8 +1,14 @@
 {
-  "name": "spark-drive",
-  "version": "1.0.0",
+  "name": "sparktrips",
+  "version": "1.1.0",
+  "description": "Sparktrips — Organizador de paquetes por zona del vehículo con modo navegador (localStorage) y API local con sincronización SSE.",
+  "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "express": "^4.21.0"
